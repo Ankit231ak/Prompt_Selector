@@ -80,6 +80,8 @@ function initDb() {
       requires_cloth_image INTEGER NOT NULL DEFAULT 0,
       self_image_title TEXT NOT NULL DEFAULT '',
       cloth_image_title TEXT NOT NULL DEFAULT '',
+      reference_image_count INTEGER NOT NULL DEFAULT 0,
+      reference_image_titles TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -123,6 +125,12 @@ function initDb() {
   if (!promptColumns.includes("cloth_image_title")) {
     db.exec("ALTER TABLE prompts ADD COLUMN cloth_image_title TEXT NOT NULL DEFAULT '';");
   }
+  if (!promptColumns.includes("reference_image_count")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN reference_image_count INTEGER NOT NULL DEFAULT 0;");
+  }
+  if (!promptColumns.includes("reference_image_titles")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN reference_image_titles TEXT NOT NULL DEFAULT '[]';");
+  }
   db.exec(`
     UPDATE prompts
     SET requires_self_image = CASE WHEN requires_image = 1 THEN 1 ELSE requires_self_image END
@@ -138,6 +146,7 @@ function initDb() {
     SET cloth_image_title = 'Reference image'
     WHERE requires_cloth_image = 1 AND TRIM(COALESCE(cloth_image_title, '')) = '';
   `);
+  migrateReferenceTitles();
 
   const userColumns = db.prepare("PRAGMA table_info(users)").all().map((column) => column.name);
   if (!userColumns.includes("username")) {
@@ -253,14 +262,52 @@ function sendFile(res, filePath) {
   });
 }
 
+function normalizeReferenceTitles(value) {
+  const list = Array.isArray(value) ? value : [];
+  return list
+    .map((item) => String(item || "").trim())
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+function parseReferenceTitles(rawValue) {
+  try {
+    return normalizeReferenceTitles(JSON.parse(String(rawValue || "[]")));
+  } catch {
+    return [];
+  }
+}
+
+function migrateReferenceTitles() {
+  const rows = db.prepare(`
+    SELECT id, requires_cloth_image AS requiresClothImage, cloth_image_title AS clothImageTitle,
+      reference_image_count AS referenceImageCount, reference_image_titles AS referenceImageTitles
+    FROM prompts
+  `).all();
+  const update = db.prepare("UPDATE prompts SET reference_image_count = ?, reference_image_titles = ? WHERE id = ?");
+
+  for (const row of rows) {
+    const existingTitles = parseReferenceTitles(row.referenceImageTitles);
+    const fallbackTitle = String(row.clothImageTitle || "").trim() || "Reference image";
+    const normalizedTitles = existingTitles.length
+      ? existingTitles
+      : row.requiresClothImage
+        ? [fallbackTitle]
+        : [];
+    const count = normalizedTitles.length || (row.requiresClothImage ? Math.max(1, Number(row.referenceImageCount || 0)) : 0);
+    const finalTitles = normalizedTitles.length ? normalizedTitles : Array.from({ length: count }, (_, index) => count === 1 ? fallbackTitle : `Reference image ${index + 1}`);
+    update.run(finalTitles.length, JSON.stringify(finalTitles), row.id);
+  }
+}
+
 function promptRows(userId = null) {
   return db.prepare(`
     SELECT p.id, p.title, p.topic, p.author, p.prompt, p.image,
       p.requires_image AS requiresImage,
       p.requires_self_image AS requiresSelfImage,
       p.requires_cloth_image AS requiresClothImage,
-      p.self_image_title AS selfImageTitle,
-      p.cloth_image_title AS clothImageTitle,
+      p.reference_image_count AS referenceImageCount,
+      p.reference_image_titles AS referenceImageTitles,
       p.created_at AS createdAt,
       CASE WHEN sp.prompt_id IS NULL THEN 0 ELSE 1 END AS saved
     FROM prompts p
@@ -271,6 +318,8 @@ function promptRows(userId = null) {
     saved: Boolean(row.saved),
     requiresSelfImage: Boolean(row.requiresSelfImage),
     requiresClothImage: Boolean(row.requiresClothImage),
+    referenceImageTitles: parseReferenceTitles(row.referenceImageTitles),
+    referenceImageCount: Math.max(Number(row.referenceImageCount || 0), parseReferenceTitles(row.referenceImageTitles).length),
     requiresImage: Boolean(row.requiresSelfImage || row.requiresClothImage || row.requiresImage)
   }));
 }
@@ -381,18 +430,34 @@ async function handleApi(req, res, pathname) {
       const image = String(body.image || "");
       const requiresSelfImage = body.requiresSelfImage ? 1 : 0;
       const requiresClothImage = body.requiresClothImage ? 1 : 0;
-      const selfImageTitle = requiresSelfImage ? String(body.selfImageTitle || "").trim() || "Your photo" : "";
-      const clothImageTitle = requiresClothImage ? String(body.clothImageTitle || "").trim() || "Reference image" : "";
+      const referenceImageCount = requiresClothImage ? Math.min(6, Math.max(1, Number(body.referenceImageCount || 1))) : 0;
+      const referenceImageTitles = requiresClothImage
+        ? normalizeReferenceTitles(body.referenceImageTitles).slice(0, referenceImageCount)
+        : [];
       const requiresImage = requiresSelfImage || requiresClothImage ? 1 : 0;
       if (!title || !prompt) return sendJson(res, 400, { error: "Title and prompt are required." });
-      if (requiresSelfImage && !selfImageTitle) return sendJson(res, 400, { error: "Add a title for the first image." });
-      if (requiresClothImage && !clothImageTitle) return sendJson(res, 400, { error: "Add a title for the second image." });
+      if (requiresClothImage && referenceImageTitles.length !== referenceImageCount) {
+        return sendJson(res, 400, { error: "Add a title for each reference image." });
+      }
       db.prepare(`
         INSERT INTO prompts (
-          title, topic, author, prompt, image, requires_image, requires_self_image, requires_cloth_image, self_image_title, cloth_image_title
+          title, topic, author, prompt, image, requires_image, requires_self_image, requires_cloth_image, self_image_title, cloth_image_title, reference_image_count, reference_image_titles
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(title, topic, "Admin", prompt, image, requiresImage, requiresSelfImage, requiresClothImage, selfImageTitle, clothImageTitle);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        title,
+        topic,
+        "Admin",
+        prompt,
+        image,
+        requiresImage,
+        requiresSelfImage,
+        requiresClothImage,
+        "",
+        requiresClothImage ? referenceImageTitles[0] || "" : "",
+        referenceImageCount,
+        JSON.stringify(referenceImageTitles)
+      );
       return sendJson(res, 200, { prompts: promptRows() });
     }
 

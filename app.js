@@ -10,7 +10,7 @@ const state = {
   pendingForwardUrl: "",
   pendingForwardText: "",
   selectedForwardSelfImage: "",
-  selectedForwardClothImage: "",
+  selectedForwardReferenceImages: [],
   imageDraft: "",
   recentImages: [],
   theme: localStorage.getItem(THEME_KEY) || "dark"
@@ -33,10 +33,9 @@ const els = {
   promptInput: document.querySelector("#promptInput"),
   requiresSelfImageInput: document.querySelector("#requiresSelfImageInput"),
   requiresClothImageInput: document.querySelector("#requiresClothImageInput"),
-  selfImageTitleField: document.querySelector("#selfImageTitleField"),
-  selfImageTitleInput: document.querySelector("#selfImageTitleInput"),
-  clothImageTitleField: document.querySelector("#clothImageTitleField"),
-  clothImageTitleInput: document.querySelector("#clothImageTitleInput"),
+  referenceTools: document.querySelector("#referenceTools"),
+  referenceImageCountInput: document.querySelector("#referenceImageCountInput"),
+  referenceTitlesEditor: document.querySelector("#referenceTitlesEditor"),
   imageInput: document.querySelector("#imageInput"),
   uploadHint: document.querySelector("#uploadHint"),
   previewImage: document.querySelector("#previewImage"),
@@ -50,13 +49,7 @@ const els = {
   forwardSelfImagePreview: document.querySelector("#forwardSelfImagePreview"),
   forwardSelfPreviewImage: document.querySelector("#forwardSelfPreviewImage"),
   recentSelfImages: document.querySelector("#recentSelfImages"),
-  forwardClothImageBox: document.querySelector("#forwardClothImageBox"),
-  forwardClothImageTitle: document.querySelector("#forwardClothImageTitle"),
-  forwardClothImageInput: document.querySelector("#forwardClothImageInput"),
-  forwardClothImageName: document.querySelector("#forwardClothImageName"),
-  forwardClothImagePreview: document.querySelector("#forwardClothImagePreview"),
-  forwardClothPreviewImage: document.querySelector("#forwardClothPreviewImage"),
-  recentClothImages: document.querySelector("#recentClothImages"),
+  forwardReferenceImages: document.querySelector("#forwardReferenceImages"),
   confirmForward: document.querySelector("#confirmForward"),
   adminLoginDialog: document.querySelector("#adminLoginDialog"),
   adminLoginForm: document.querySelector("#adminLoginForm"),
@@ -81,7 +74,7 @@ const els = {
   promptCopyBox: document.querySelector("#promptCopyBox"),
   promptCopyText: document.querySelector("#promptCopyText"),
   copySelfImageAgain: document.querySelector("#copySelfImageAgain"),
-  copyClothImageAgain: document.querySelector("#copyClothImageAgain"),
+  copyReferenceImageButtons: document.querySelector("#copyReferenceImageButtons"),
   copyPromptAgain: document.querySelector("#copyPromptAgain"),
   openAiAfterHelp: document.querySelector("#openAiAfterHelp"),
   toast: document.querySelector("#toast"),
@@ -198,65 +191,82 @@ function sessionLabel() {
 }
 
 function promptNeedsSelfImage(prompt) {
-  return Boolean(prompt?.requiresSelfImage || (!prompt?.requiresClothImage && prompt?.requiresImage));
+  return Boolean(prompt?.requiresSelfImage);
+}
+
+function referenceImageTitles(prompt) {
+  const titles = Array.isArray(prompt?.referenceImageTitles) ? prompt.referenceImageTitles : [];
+  const fallbackCount = Math.max(Number(prompt?.referenceImageCount || 0), prompt?.requiresClothImage ? 1 : 0);
+  const normalized = titles
+    .map((title) => String(title || "").trim())
+    .filter(Boolean)
+    .slice(0, 6);
+
+  if (normalized.length >= fallbackCount) {
+    return normalized.slice(0, fallbackCount);
+  }
+
+  return Array.from({ length: fallbackCount }, (_, index) => normalized[index] || (fallbackCount === 1 ? "Reference image" : `Reference image ${index + 1}`));
+}
+
+function referenceImageCount(prompt) {
+  return referenceImageTitles(prompt).length;
 }
 
 function promptNeedsClothImage(prompt) {
-  return Boolean(prompt?.requiresClothImage);
+  return referenceImageCount(prompt) > 0 || Boolean(prompt?.requiresClothImage);
 }
 
 function promptNeedsAnyImage(prompt) {
   return promptNeedsSelfImage(prompt) || promptNeedsClothImage(prompt);
 }
 
-function selfImageTitle(prompt) {
-  return String(prompt?.selfImageTitle || "").trim() || "Your photo";
-}
-
-function clothImageTitle(prompt) {
-  return String(prompt?.clothImageTitle || "").trim() || "Reference image";
-}
-
 function imageSlots(prompt) {
   const slots = [];
   if (promptNeedsSelfImage(prompt)) {
-    slots.push({ key: "self", title: selfImageTitle(prompt) });
+    slots.push({ key: "self", title: "User's own photo" });
   }
-  if (promptNeedsClothImage(prompt)) {
-    slots.push({ key: "cloth", title: clothImageTitle(prompt) });
-  }
+  referenceImageTitles(prompt).forEach((title, index) => slots.push({ key: `reference-${index}`, title, index }));
   return slots;
 }
 
 function buildForwardPrompt(prompt) {
   const slots = imageSlots(prompt);
-  if (!slots.length) return prompt.prompt;
+  if (!slots.length || slots.length === 1) return prompt.prompt;
 
   const slotLines = slots.map((slot, index) => `Image ${index + 1} is ${slot.title}.`);
   return `${slotLines.join("\n")}\n\n${prompt.prompt}`;
 }
 
 function syncAdminImageFields() {
-  els.selfImageTitleField.hidden = !els.requiresSelfImageInput.checked;
-  els.clothImageTitleField.hidden = !els.requiresClothImageInput.checked;
-  els.selfImageTitleInput.required = els.requiresSelfImageInput.checked;
-  els.clothImageTitleInput.required = els.requiresClothImageInput.checked;
-
-  if (!els.requiresSelfImageInput.checked) {
-    els.selfImageTitleInput.value = "";
-  } else if (!els.selfImageTitleInput.value.trim()) {
-    els.selfImageTitleInput.value = "Your photo";
-  }
+  els.referenceTools.hidden = !els.requiresClothImageInput.checked;
+  els.referenceImageCountInput.disabled = !els.requiresClothImageInput.checked;
 
   if (!els.requiresClothImageInput.checked) {
-    els.clothImageTitleInput.value = "";
-  } else if (!els.clothImageTitleInput.value.trim()) {
-    els.clothImageTitleInput.value = "Reference image";
+    els.referenceTitlesEditor.innerHTML = "";
+    els.referenceImageCountInput.value = "1";
+    return;
   }
+
+  const count = Math.min(6, Math.max(1, Number(els.referenceImageCountInput.value || 1)));
+  const existingValues = Array.from(els.referenceTitlesEditor.querySelectorAll("input[data-reference-title-input]")).map((input) => input.value.trim());
+  els.referenceImageCountInput.value = String(count);
+  els.referenceTitlesEditor.innerHTML = Array.from({ length: count }, (_, index) => `
+    <label class="login-field inline-field">
+      <span>Reference image ${index + 1} title</span>
+      <input
+        type="text"
+        maxlength="40"
+        data-reference-title-input="${index}"
+        placeholder="Reference image ${index + 1}"
+        value="${escapeHtml(existingValues[index] || (count === 1 ? "Reference image" : `Reference image ${index + 1}`))}"
+      />
+    </label>
+  `).join("");
 }
 
 function missingImageMessage(slots) {
-  const missingIndex = slots.findIndex((slot) => slot.key === "self" ? !state.selectedForwardSelfImage : !state.selectedForwardClothImage);
+  const missingIndex = slots.findIndex((slot) => slot.key === "self" ? !state.selectedForwardSelfImage : !state.selectedForwardReferenceImages[slot.index]);
   if (missingIndex === -1) return "";
 
   const title = slots[missingIndex].title;
@@ -412,7 +422,7 @@ function renderCards() {
       <div class="thumb">
         ${prompt.image ? `<img src="${prompt.image}" alt="${escapeHtml(prompt.title)} preview" />` : '<div class="placeholder">Prompt</div>'}
         <span class="badge">Prompt</span>
-        ${promptNeedsAnyImage(prompt) ? `<span class="image-required">${promptNeedsSelfImage(prompt) && promptNeedsClothImage(prompt) ? "2 images" : promptNeedsClothImage(prompt) ? "Cloth image" : "Self image"}</span>` : ""}
+        ${promptNeedsAnyImage(prompt) ? `<span class="image-required">${imageSlots(prompt).length} image${imageSlots(prompt).length > 1 ? "s" : ""}</span>` : ""}
       </div>
       <h3 title="${escapeHtml(prompt.title)}">${escapeHtml(prompt.title)}</h3>
       <div class="meta">
@@ -441,16 +451,16 @@ function renderAdminList() {
 }
 
 function imageRequirementLabel(prompt) {
-  if (promptNeedsSelfImage(prompt) && promptNeedsClothImage(prompt)) {
-    return `Needs 2 images: ${selfImageTitle(prompt)} and ${clothImageTitle(prompt)}`;
+  const parts = [];
+  if (promptNeedsSelfImage(prompt)) parts.push("user's own photo");
+  const referenceTitles = referenceImageTitles(prompt);
+  if (referenceTitles.length) {
+    parts.push(`${referenceTitles.length} reference image${referenceTitles.length > 1 ? "s" : ""}: ${referenceTitles.join(", ")}`);
   }
-  if (promptNeedsSelfImage(prompt)) {
-    return `Needs 1 image: ${selfImageTitle(prompt)}`;
+  if (!parts.length) {
+    return "No extra user images required";
   }
-  if (promptNeedsClothImage(prompt)) {
-    return `Needs 1 image: ${clothImageTitle(prompt)}`;
-  }
-  return "No extra user images required";
+  return `Needs ${parts.join(" and ")}`;
 }
 
 function escapeHtml(value) {
@@ -550,9 +560,16 @@ function rememberRecentImage(image) {
 }
 
 function renderRecentImages(slot) {
-  const container = slot === "self" ? els.recentSelfImages : els.recentClothImages;
-  const activeImage = slot === "self" ? state.selectedForwardSelfImage : state.selectedForwardClothImage;
-  const needsImages = slot === "self" ? promptNeedsSelfImage(state.selectedPrompt) : promptNeedsClothImage(state.selectedPrompt);
+  const container = slot === "self"
+    ? els.recentSelfImages
+    : els.forwardReferenceImages.querySelector(`[data-reference-recent="${slot}"]`);
+  const activeImage = slot === "self"
+    ? state.selectedForwardSelfImage
+    : state.selectedForwardReferenceImages[Number(String(slot).replace("reference-", ""))] || "";
+  const needsImages = slot === "self"
+    ? promptNeedsSelfImage(state.selectedPrompt)
+    : referenceImageTitles(state.selectedPrompt).length > 0;
+  if (!container) return;
   const shouldShow = needsImages && state.recentImages.length > 0;
   container.hidden = !shouldShow;
   if (!shouldShow) {
@@ -568,9 +585,16 @@ function renderRecentImages(slot) {
 }
 
 function renderForwardSelection(slot, label, image) {
-  const nameEl = slot === "self" ? els.forwardSelfImageName : els.forwardClothImageName;
-  const previewEl = slot === "self" ? els.forwardSelfImagePreview : els.forwardClothImagePreview;
-  const imageEl = slot === "self" ? els.forwardSelfPreviewImage : els.forwardClothPreviewImage;
+  const nameEl = slot === "self"
+    ? els.forwardSelfImageName
+    : els.forwardReferenceImages.querySelector(`[data-reference-name="${slot}"]`);
+  const previewEl = slot === "self"
+    ? els.forwardSelfImagePreview
+    : els.forwardReferenceImages.querySelector(`[data-reference-preview="${slot}"]`);
+  const imageEl = slot === "self"
+    ? els.forwardSelfPreviewImage
+    : els.forwardReferenceImages.querySelector(`[data-reference-preview-image="${slot}"]`);
+  if (!nameEl || !previewEl || !imageEl) return;
   nameEl.textContent = label;
   if (image) {
     imageEl.src = image;
@@ -581,26 +605,46 @@ function renderForwardSelection(slot, label, image) {
   }
 }
 
+function renderReferenceForwardInputs(prompt) {
+  const titles = referenceImageTitles(prompt);
+  els.forwardReferenceImages.hidden = titles.length === 0;
+  if (!titles.length) {
+    els.forwardReferenceImages.innerHTML = "";
+    return;
+  }
+
+  els.forwardReferenceImages.innerHTML = titles.map((title, index) => `
+    <label class="forward-upload">
+      <span>Upload ${escapeHtml(title)}</span>
+      <input type="file" accept="image/*" data-reference-input="${index}" />
+      <small data-reference-name="reference-${index}">Choose ${escapeHtml(title)} to continue.</small>
+      <div class="forward-image-preview" data-reference-preview="reference-${index}" hidden>
+        <img data-reference-preview-image="reference-${index}" alt="${escapeHtml(title)} preview" />
+      </div>
+      <small>Choose a fresh image or reuse one of your recent images below.</small>
+      <div class="recent-images" data-reference-recent="reference-${index}" hidden></div>
+    </label>
+  `).join("");
+
+  titles.forEach((_, index) => renderRecentImages(`reference-${index}`));
+}
+
 function askForward(prompt, target) {
   state.selectedPrompt = prompt;
   state.selectedTarget = target;
   els.forwardSelfImageInput.value = "";
-  els.forwardClothImageInput.value = "";
   state.selectedForwardSelfImage = "";
-  state.selectedForwardClothImage = "";
-  els.forwardSelfImageTitle.textContent = `Upload ${selfImageTitle(prompt)}`;
-  els.forwardClothImageTitle.textContent = `Upload ${clothImageTitle(prompt)}`;
-  renderForwardSelection("self", `Choose ${selfImageTitle(prompt)} to continue.`, "");
-  renderForwardSelection("cloth", `Choose ${clothImageTitle(prompt)} to continue.`, "");
+  state.selectedForwardReferenceImages = Array(referenceImageCount(prompt)).fill("");
+  els.forwardSelfImageTitle.textContent = "Upload your own photo";
+  renderForwardSelection("self", "Choose your own photo to continue.", "");
   els.forwardImageBox.hidden = !promptNeedsAnyImage(prompt);
   els.forwardSelfImageBox.hidden = !promptNeedsSelfImage(prompt);
-  els.forwardClothImageBox.hidden = !promptNeedsClothImage(prompt);
+  renderReferenceForwardInputs(prompt);
   els.confirmForward.disabled = Boolean(promptNeedsAnyImage(prompt));
   els.promptCopyBox.hidden = true;
   els.copySelfImageAgain.hidden = true;
-  els.copyClothImageAgain.hidden = true;
+  els.copyReferenceImageButtons.innerHTML = "";
   renderRecentImages("self");
-  renderRecentImages("cloth");
   const slots = imageSlots(prompt);
   els.forwardText.textContent = promptNeedsAnyImage(prompt)
     ? `Admin marked "${prompt.title}" with ${slots.length} required image${slots.length > 1 ? "s" : ""}: ${slots.map((slot, index) => `Image ${index + 1} is ${slot.title}`).join(", ")}.`
@@ -620,39 +664,70 @@ async function forwardSelected() {
 
   els.confirmForward.disabled = true;
   els.confirmForward.textContent = promptNeedsAnyImage(prompt) ? "Preparing..." : "Opening...";
+  const popup = promptNeedsAnyImage(prompt) ? null : openBlankTab();
 
   state.pendingForwardText = buildForwardPrompt(prompt);
   state.pendingForwardUrl = `https://chatgpt.com/?q=${encodeURIComponent(state.pendingForwardText)}`;
 
   try {
     if (promptNeedsAnyImage(prompt)) {
-      const firstImage = state.selectedForwardSelfImage || state.selectedForwardClothImage;
+      const firstImage = state.selectedForwardSelfImage || state.selectedForwardReferenceImages.find(Boolean);
       await copyImageDataUrl(firstImage);
       if (state.selectedForwardSelfImage) rememberRecentImage(state.selectedForwardSelfImage);
-      if (state.selectedForwardClothImage) rememberRecentImage(state.selectedForwardClothImage);
+      state.selectedForwardReferenceImages.filter(Boolean).forEach(rememberRecentImage);
       els.forwardDialog.close();
       els.openAiAfterHelp.textContent = "Open ChatGPT";
       els.pasteHelpTitle.textContent = "Image copied";
-      els.pasteHelpText.innerHTML = promptNeedsSelfImage(prompt) && promptNeedsClothImage(prompt)
-        ? `Click <strong>Open ChatGPT</strong>. The prompt will open there. Press <strong>Ctrl+V</strong> to paste image 1, then use the copy buttons here to paste image 2 if needed.`
+      els.pasteHelpText.innerHTML = imageSlots(prompt).length > 1
+        ? `Click <strong>Open ChatGPT</strong>. The prompt will open there. Press <strong>Ctrl+V</strong> to paste image 1, then use the copy buttons here for the remaining images.`
         : `Click <strong>Open ChatGPT</strong>. The prompt will open there. Press <strong>Ctrl+V</strong> to paste the image.`;
       els.promptCopyText.value = state.pendingForwardText;
-      els.promptCopyBox.hidden = false;
-      els.copySelfImageAgain.hidden = !state.selectedForwardSelfImage;
-      els.copyClothImageAgain.hidden = !state.selectedForwardClothImage;
-      els.copySelfImageAgain.textContent = `Copy ${selfImageTitle(prompt)}`;
-      els.copyClothImageAgain.textContent = `Copy ${clothImageTitle(prompt)}`;
+      const multipleImages = imageSlots(prompt).length > 1;
+      els.promptCopyBox.hidden = !multipleImages;
+      els.copySelfImageAgain.hidden = !multipleImages || !state.selectedForwardSelfImage;
+      els.copySelfImageAgain.textContent = "Copy user's own photo";
+      els.copyReferenceImageButtons.innerHTML = multipleImages
+        ? referenceImageTitles(prompt).map((title, index) => {
+            const hidden = state.selectedForwardReferenceImages[index] ? "" : "hidden";
+            return `<button class="theme-toggle" type="button" data-copy-reference-image="${index}" ${hidden}>Copy ${escapeHtml(title)}</button>`;
+          }).join("")
+        : "";
       els.pasteHelpDialog.showModal();
       showToast("Image copied. Follow the popup steps.");
     } else {
-      const popup = openBlankTab();
       await copyText(state.pendingForwardText);
       navigatePopup(popup, "https://chatgpt.com/");
       els.forwardDialog.close();
       showToast("Prompt copied. Opened ChatGPT, then press Ctrl+V.");
     }
   } catch (error) {
-    showToast(error.message || "Forwarding failed.");
+    try {
+      await copyText(state.pendingForwardText);
+    } catch {
+      // Ignore clipboard fallback errors here.
+    }
+    if (promptNeedsAnyImage(prompt)) {
+      els.forwardDialog.close();
+      els.openAiAfterHelp.textContent = "Open ChatGPT";
+      els.pasteHelpTitle.textContent = "Open ChatGPT";
+      els.pasteHelpText.innerHTML = `Click <strong>Open ChatGPT</strong>. The prompt has been copied. Paste images and prompt manually with <strong>Ctrl+V</strong>.`;
+      els.promptCopyText.value = state.pendingForwardText;
+      const multipleImages = imageSlots(prompt).length > 1;
+      els.promptCopyBox.hidden = !multipleImages;
+      els.copySelfImageAgain.hidden = !multipleImages || !state.selectedForwardSelfImage;
+      els.copySelfImageAgain.textContent = "Copy user's own photo";
+      els.copyReferenceImageButtons.innerHTML = multipleImages
+        ? referenceImageTitles(prompt).map((title, index) => {
+            const hidden = state.selectedForwardReferenceImages[index] ? "" : "hidden";
+            return `<button class="theme-toggle" type="button" data-copy-reference-image="${index}" ${hidden}>Copy ${escapeHtml(title)}</button>`;
+          }).join("")
+        : "";
+      els.pasteHelpDialog.showModal();
+    } else {
+      navigatePopup(popup, "https://chatgpt.com/");
+      els.forwardDialog.close();
+    }
+    showToast(error.message || "Forwarding failed. Prompt copied as fallback.");
   } finally {
     els.confirmForward.disabled = false;
     els.confirmForward.textContent = "Confirm";
@@ -702,6 +777,9 @@ els.form.addEventListener("submit", async (event) => {
   if (!title || !prompt) return;
 
   try {
+    const referenceImageTitlesPayload = Array.from(els.referenceTitlesEditor.querySelectorAll("input[data-reference-title-input]"))
+      .map((input) => input.value.trim())
+      .filter(Boolean);
     const data = await api("/api/prompts", {
       method: "POST",
       body: JSON.stringify({
@@ -711,8 +789,8 @@ els.form.addEventListener("submit", async (event) => {
         image: state.imageDraft,
         requiresSelfImage: els.requiresSelfImageInput.checked,
         requiresClothImage: els.requiresClothImageInput.checked,
-        selfImageTitle: els.selfImageTitleInput.value.trim(),
-        clothImageTitle: els.clothImageTitleInput.value.trim()
+        referenceImageCount: els.requiresClothImageInput.checked ? Number(els.referenceImageCountInput.value || 1) : 0,
+        referenceImageTitles: referenceImageTitlesPayload
       })
     });
     state.prompts = data.prompts || [];
@@ -729,19 +807,21 @@ els.form.addEventListener("submit", async (event) => {
   }
 });
 
+function forwardSelectionComplete() {
+  return !missingImageMessage(imageSlots(state.selectedPrompt));
+}
+
 async function handleForwardImageChange(slot, file) {
   if (!file) {
     if (slot === "self") {
       state.selectedForwardSelfImage = "";
-      renderForwardSelection("self", `Choose ${selfImageTitle(state.selectedPrompt)} to continue.`, "");
+      renderForwardSelection("self", "Choose your own photo to continue.", "");
     } else {
-      state.selectedForwardClothImage = "";
-      renderForwardSelection("cloth", `Choose ${clothImageTitle(state.selectedPrompt)} to continue.`, "");
+      const index = Number(String(slot).replace("reference-", ""));
+      state.selectedForwardReferenceImages[index] = "";
+      renderForwardSelection(slot, `Choose ${referenceImageTitles(state.selectedPrompt)[index]} to continue.`, "");
     }
-    els.confirmForward.disabled = Boolean(
-      (promptNeedsSelfImage(state.selectedPrompt) && !state.selectedForwardSelfImage) ||
-      (promptNeedsClothImage(state.selectedPrompt) && !state.selectedForwardClothImage)
-    );
+    els.confirmForward.disabled = !forwardSelectionComplete();
     renderRecentImages(slot);
     return;
   }
@@ -751,17 +831,15 @@ async function handleForwardImageChange(slot, file) {
     rememberRecentImage(dataUrl);
     if (slot === "self") {
       state.selectedForwardSelfImage = dataUrl;
-      renderForwardSelection("self", `Selected ${selfImageTitle(state.selectedPrompt)}: ${file.name}`, dataUrl);
+      renderForwardSelection("self", `Selected user's own photo: ${file.name}`, dataUrl);
     } else {
-      state.selectedForwardClothImage = dataUrl;
-      renderForwardSelection("cloth", `Selected ${clothImageTitle(state.selectedPrompt)}: ${file.name}`, dataUrl);
+      const index = Number(String(slot).replace("reference-", ""));
+      state.selectedForwardReferenceImages[index] = dataUrl;
+      renderForwardSelection(slot, `Selected ${referenceImageTitles(state.selectedPrompt)[index]}: ${file.name}`, dataUrl);
     }
-    els.confirmForward.disabled = Boolean(
-      (promptNeedsSelfImage(state.selectedPrompt) && !state.selectedForwardSelfImage) ||
-      (promptNeedsClothImage(state.selectedPrompt) && !state.selectedForwardClothImage)
-    );
+    els.confirmForward.disabled = !forwardSelectionComplete();
     renderRecentImages("self");
-    renderRecentImages("cloth");
+    referenceImageTitles(state.selectedPrompt).forEach((_, index) => renderRecentImages(`reference-${index}`));
   } catch (error) {
     showToast(error.message);
   }
@@ -771,38 +849,40 @@ els.forwardSelfImageInput.addEventListener("change", async () => {
   await handleForwardImageChange("self", els.forwardSelfImageInput.files?.[0]);
 });
 
-els.forwardClothImageInput.addEventListener("change", async () => {
-  await handleForwardImageChange("cloth", els.forwardClothImageInput.files?.[0]);
+els.forwardReferenceImages.addEventListener("change", async (event) => {
+  const input = event.target.closest("input[data-reference-input]");
+  if (!input) return;
+  await handleForwardImageChange(`reference-${input.dataset.referenceInput}`, input.files?.[0]);
 });
 
-function bindRecentImagePicker(container, slot) {
+function bindRecentImagePicker(container) {
   container.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-image-index]");
+    const button = event.target.closest("button[data-image-index][data-image-slot]");
     if (!button) return;
+    const slot = button.dataset.imageSlot;
     const image = state.recentImages[Number(button.dataset.imageIndex)];
     if (!image) return;
 
     if (slot === "self") {
       state.selectedForwardSelfImage = image;
       els.forwardSelfImageInput.value = "";
-      renderForwardSelection("self", `Using recent image ${Number(button.dataset.imageIndex) + 1} for ${selfImageTitle(state.selectedPrompt)}`, image);
+      renderForwardSelection("self", `Using recent image ${Number(button.dataset.imageIndex) + 1} for your own photo`, image);
     } else {
-      state.selectedForwardClothImage = image;
-      els.forwardClothImageInput.value = "";
-      renderForwardSelection("cloth", `Using recent image ${Number(button.dataset.imageIndex) + 1} for ${clothImageTitle(state.selectedPrompt)}`, image);
+      const index = Number(String(slot).replace("reference-", ""));
+      state.selectedForwardReferenceImages[index] = image;
+      const input = els.forwardReferenceImages.querySelector(`[data-reference-input="${index}"]`);
+      if (input) input.value = "";
+      renderForwardSelection(slot, `Using recent image ${Number(button.dataset.imageIndex) + 1} for ${referenceImageTitles(state.selectedPrompt)[index]}`, image);
     }
 
-    els.confirmForward.disabled = Boolean(
-      (promptNeedsSelfImage(state.selectedPrompt) && !state.selectedForwardSelfImage) ||
-      (promptNeedsClothImage(state.selectedPrompt) && !state.selectedForwardClothImage)
-    );
+    els.confirmForward.disabled = !forwardSelectionComplete();
     renderRecentImages("self");
-    renderRecentImages("cloth");
+    referenceImageTitles(state.selectedPrompt).forEach((_, index) => renderRecentImages(`reference-${index}`));
   });
 }
 
-bindRecentImagePicker(els.recentSelfImages, "self");
-bindRecentImagePicker(els.recentClothImages, "cloth");
+bindRecentImagePicker(els.recentSelfImages);
+bindRecentImagePicker(els.forwardReferenceImages);
 
 els.imageInput.addEventListener("change", () => {
   const file = els.imageInput.files?.[0];
@@ -820,6 +900,7 @@ els.imageInput.addEventListener("change", () => {
 
 els.requiresSelfImageInput.addEventListener("change", syncAdminImageFields);
 els.requiresClothImageInput.addEventListener("change", syncAdminImageFields);
+els.referenceImageCountInput.addEventListener("input", syncAdminImageFields);
 
 els.confirmForward.addEventListener("click", forwardSelected);
 els.openAiAfterHelp.addEventListener("click", () => {
@@ -832,10 +913,14 @@ els.copySelfImageAgain.addEventListener("click", async () => {
   await copyImageDataUrl(state.selectedForwardSelfImage);
   showToast("Self image copied.");
 });
-els.copyClothImageAgain.addEventListener("click", async () => {
-  if (!state.selectedForwardClothImage) return;
-  await copyImageDataUrl(state.selectedForwardClothImage);
-  showToast("Cloth image copied.");
+els.copyReferenceImageButtons.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-copy-reference-image]");
+  if (!button) return;
+  const index = Number(button.dataset.copyReferenceImage);
+  const image = state.selectedForwardReferenceImages[index];
+  if (!image) return;
+  await copyImageDataUrl(image);
+  showToast(`${referenceImageTitles(state.selectedPrompt)[index]} copied.`);
 });
 els.copyPromptAgain.addEventListener("click", async () => {
   if (!state.pendingForwardText) return;

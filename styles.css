@@ -416,6 +416,24 @@ select option {
   font-weight: 650 !important;
 }
 
+.reference-tools,
+.reference-titles-editor,
+.forward-reference-images {
+  display: grid;
+  gap: 12px;
+}
+
+.reference-tools {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  background: var(--panel-strong);
+}
+
+.inline-field input[type="number"] {
+  max-width: 140px;
+}
+
 .editor input,
 .editor textarea,
 .editor select {

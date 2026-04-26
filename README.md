@@ -93,14 +93,14 @@ Stored in browser:
   - opens ChatGPT
 
 - Image-required prompts:
-  - the user selects an image
-  - the app copies the image to the clipboard in PNG format
-  - ChatGPT opens with the prompt
-  - the user pastes the image with `Ctrl+V`
+  - the user selects the required image slots
+  - the app copies one image at a time to the clipboard
+  - ChatGPT opens
+  - the user pastes images and prompt with `Ctrl+V`
 
 ## Important Limitation
 
-Browsers do not allow a normal website to directly upload a local image file into ChatGPT automatically. Because of that, image prompts use a clipboard-assisted flow instead of true automatic upload.
+Browsers do not allow a normal website to directly upload local files into ChatGPT automatically. Because of that, image prompts use a clipboard-assisted flow instead of true automatic upload.
 
 ## Project Files
 

@@ -74,18 +74,17 @@
                 <input id="requiresSelfImageInput" type="checkbox" />
                 <span>This prompt needs the user's own photo</span>
               </label>
-              <label id="selfImageTitleField" class="login-field inline-field" hidden>
-                <span>First image title</span>
-                <input id="selfImageTitleInput" type="text" maxlength="40" placeholder="Face photo" />
-              </label>
               <label class="toggle-row">
                 <input id="requiresClothImageInput" type="checkbox" />
                 <span>This prompt needs a cloth or reference image</span>
               </label>
-              <label id="clothImageTitleField" class="login-field inline-field" hidden>
-                <span>Second image title</span>
-                <input id="clothImageTitleInput" type="text" maxlength="40" placeholder="Cloth reference" />
-              </label>
+              <div id="referenceTools" class="reference-tools" hidden>
+                <label class="login-field inline-field">
+                  <span>How many reference images?</span>
+                  <input id="referenceImageCountInput" type="number" min="1" max="6" value="1" />
+                </label>
+                <div id="referenceTitlesEditor" class="reference-titles-editor"></div>
+              </div>
             </div>
             <label class="upload" id="uploadBox">
               <input id="imageInput" type="file" accept="image/*" />
@@ -117,16 +116,7 @@
             <small>Choose a fresh image or reuse one of your recent images below.</small>
             <div id="recentSelfImages" class="recent-images" hidden></div>
           </label>
-          <label id="forwardClothImageBox" class="forward-upload" hidden>
-            <span id="forwardClothImageTitle">Upload cloth or reference photo</span>
-            <input id="forwardClothImageInput" type="file" accept="image/*" />
-            <small id="forwardClothImageName">Choose a cloth or reference image to continue.</small>
-            <div id="forwardClothImagePreview" class="forward-image-preview" hidden>
-              <img id="forwardClothPreviewImage" alt="Selected cloth image preview" />
-            </div>
-            <small>Choose a fresh image or reuse one of your recent images below.</small>
-            <div id="recentClothImages" class="recent-images" hidden></div>
-          </label>
+          <div id="forwardReferenceImages" class="forward-reference-images" hidden></div>
         </div>
         <div class="modal-actions">
           <button value="cancel" type="submit">Cancel</button>
@@ -196,7 +186,7 @@
         <p id="pasteHelpText">The selected image has been copied. Open ChatGPT, click the message box, and press <strong>Ctrl+V</strong>.</p>
         <div id="promptCopyBox" class="copy-actions" hidden>
           <button id="copySelfImageAgain" class="theme-toggle" type="button" hidden>Copy Self Image</button>
-          <button id="copyClothImageAgain" class="theme-toggle" type="button" hidden>Copy Cloth Image</button>
+          <div id="copyReferenceImageButtons" class="copy-actions"></div>
           <button id="copyPromptAgain" class="theme-toggle" type="button">Copy Prompt</button>
         </div>
         <textarea id="promptCopyText" rows="5" readonly hidden></textarea>
