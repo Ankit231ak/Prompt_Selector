@@ -76,6 +76,10 @@ function initDb() {
       prompt TEXT NOT NULL,
       image TEXT DEFAULT '',
       requires_image INTEGER NOT NULL DEFAULT 0,
+      requires_self_image INTEGER NOT NULL DEFAULT 0,
+      requires_cloth_image INTEGER NOT NULL DEFAULT 0,
+      self_image_title TEXT NOT NULL DEFAULT '',
+      cloth_image_title TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -107,6 +111,33 @@ function initDb() {
   if (!promptColumns.includes("requires_image")) {
     db.exec("ALTER TABLE prompts ADD COLUMN requires_image INTEGER NOT NULL DEFAULT 0;");
   }
+  if (!promptColumns.includes("requires_self_image")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN requires_self_image INTEGER NOT NULL DEFAULT 0;");
+  }
+  if (!promptColumns.includes("requires_cloth_image")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN requires_cloth_image INTEGER NOT NULL DEFAULT 0;");
+  }
+  if (!promptColumns.includes("self_image_title")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN self_image_title TEXT NOT NULL DEFAULT '';");
+  }
+  if (!promptColumns.includes("cloth_image_title")) {
+    db.exec("ALTER TABLE prompts ADD COLUMN cloth_image_title TEXT NOT NULL DEFAULT '';");
+  }
+  db.exec(`
+    UPDATE prompts
+    SET requires_self_image = CASE WHEN requires_image = 1 THEN 1 ELSE requires_self_image END
+    WHERE requires_image = 1 AND requires_self_image = 0 AND requires_cloth_image = 0;
+  `);
+  db.exec(`
+    UPDATE prompts
+    SET self_image_title = 'Your photo'
+    WHERE requires_self_image = 1 AND TRIM(COALESCE(self_image_title, '')) = '';
+  `);
+  db.exec(`
+    UPDATE prompts
+    SET cloth_image_title = 'Reference image'
+    WHERE requires_cloth_image = 1 AND TRIM(COALESCE(cloth_image_title, '')) = '';
+  `);
 
   const userColumns = db.prepare("PRAGMA table_info(users)").all().map((column) => column.name);
   if (!userColumns.includes("username")) {
@@ -224,12 +255,24 @@ function sendFile(res, filePath) {
 
 function promptRows(userId = null) {
   return db.prepare(`
-    SELECT p.id, p.title, p.topic, p.author, p.prompt, p.image, p.requires_image AS requiresImage, p.created_at AS createdAt,
+    SELECT p.id, p.title, p.topic, p.author, p.prompt, p.image,
+      p.requires_image AS requiresImage,
+      p.requires_self_image AS requiresSelfImage,
+      p.requires_cloth_image AS requiresClothImage,
+      p.self_image_title AS selfImageTitle,
+      p.cloth_image_title AS clothImageTitle,
+      p.created_at AS createdAt,
       CASE WHEN sp.prompt_id IS NULL THEN 0 ELSE 1 END AS saved
     FROM prompts p
     LEFT JOIN saved_prompts sp ON sp.prompt_id = p.id AND sp.user_id = ?
     ORDER BY p.id DESC
-  `).all(userId || 0).map((row) => ({ ...row, saved: Boolean(row.saved), requiresImage: Boolean(row.requiresImage) }));
+  `).all(userId || 0).map((row) => ({
+    ...row,
+    saved: Boolean(row.saved),
+    requiresSelfImage: Boolean(row.requiresSelfImage),
+    requiresClothImage: Boolean(row.requiresClothImage),
+    requiresImage: Boolean(row.requiresSelfImage || row.requiresClothImage || row.requiresImage)
+  }));
 }
 
 function requireRole(req, res, role) {
@@ -245,7 +288,30 @@ async function handleApi(req, res, pathname) {
   try {
     if (req.method === "GET" && pathname === "/api/me") {
       const session = getSession(req);
-      return sendJson(res, 200, { session: session || null });
+      if (!session) {
+        return sendJson(res, 200, { session: null });
+      }
+      if (session.role === "user" && session.userId) {
+        const user = db.prepare("SELECT id, username, email FROM users WHERE id = ?").get(session.userId);
+        if (!user) {
+          clearSession(req, res);
+          return sendJson(res, 200, { session: null });
+        }
+        const hydrated = { role: "user", userId: user.id, username: user.username, email: user.email };
+        sessions.set(parseCookies(req).sid, hydrated);
+        return sendJson(res, 200, { session: hydrated });
+      }
+      if (session.role === "admin" && session.adminId) {
+        const admin = db.prepare("SELECT id, username FROM admins WHERE id = ?").get(session.adminId);
+        if (!admin) {
+          clearSession(req, res);
+          return sendJson(res, 200, { session: null });
+        }
+        const hydrated = { role: "admin", adminId: admin.id, username: admin.username };
+        sessions.set(parseCookies(req).sid, hydrated);
+        return sendJson(res, 200, { session: hydrated });
+      }
+      return sendJson(res, 200, { session });
     }
 
     if (req.method === "POST" && pathname === "/api/logout") {
@@ -313,9 +379,20 @@ async function handleApi(req, res, pathname) {
       const topic = String(body.topic || "art").trim();
       const prompt = String(body.prompt || "").trim();
       const image = String(body.image || "");
-      const requiresImage = body.requiresImage ? 1 : 0;
+      const requiresSelfImage = body.requiresSelfImage ? 1 : 0;
+      const requiresClothImage = body.requiresClothImage ? 1 : 0;
+      const selfImageTitle = requiresSelfImage ? String(body.selfImageTitle || "").trim() || "Your photo" : "";
+      const clothImageTitle = requiresClothImage ? String(body.clothImageTitle || "").trim() || "Reference image" : "";
+      const requiresImage = requiresSelfImage || requiresClothImage ? 1 : 0;
       if (!title || !prompt) return sendJson(res, 400, { error: "Title and prompt are required." });
-      db.prepare("INSERT INTO prompts (title, topic, author, prompt, image, requires_image) VALUES (?, ?, ?, ?, ?, ?)").run(title, topic, "Admin", prompt, image, requiresImage);
+      if (requiresSelfImage && !selfImageTitle) return sendJson(res, 400, { error: "Add a title for the first image." });
+      if (requiresClothImage && !clothImageTitle) return sendJson(res, 400, { error: "Add a title for the second image." });
+      db.prepare(`
+        INSERT INTO prompts (
+          title, topic, author, prompt, image, requires_image, requires_self_image, requires_cloth_image, self_image_title, cloth_image_title
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(title, topic, "Admin", prompt, image, requiresImage, requiresSelfImage, requiresClothImage, selfImageTitle, clothImageTitle);
       return sendJson(res, 200, { prompts: promptRows() });
     }
 

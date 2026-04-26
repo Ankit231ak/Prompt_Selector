@@ -71,8 +71,20 @@
                 <textarea id="promptInput" rows="8" placeholder="Write the full prompt users will forward..." required></textarea>
               </label>
               <label class="toggle-row">
-                <input id="requiresImageInput" type="checkbox" />
-                <span>This prompt needs user image before forwarding</span>
+                <input id="requiresSelfImageInput" type="checkbox" />
+                <span>This prompt needs the user's own photo</span>
+              </label>
+              <label id="selfImageTitleField" class="login-field inline-field" hidden>
+                <span>First image title</span>
+                <input id="selfImageTitleInput" type="text" maxlength="40" placeholder="Face photo" />
+              </label>
+              <label class="toggle-row">
+                <input id="requiresClothImageInput" type="checkbox" />
+                <span>This prompt needs a cloth or reference image</span>
+              </label>
+              <label id="clothImageTitleField" class="login-field inline-field" hidden>
+                <span>Second image title</span>
+                <input id="clothImageTitleInput" type="text" maxlength="40" placeholder="Cloth reference" />
               </label>
             </div>
             <label class="upload" id="uploadBox">
@@ -94,13 +106,28 @@
       <form method="dialog" class="modal">
         <h2>Forward this prompt?</h2>
         <p id="forwardText"></p>
-        <label id="forwardImageBox" class="forward-upload" hidden>
-          <span>Upload image for this prompt</span>
-          <input id="forwardImageInput" type="file" accept="image/*" />
-          <small id="forwardImageName">No image selected</small>
-          <small>Choose a fresh image or reuse one of your recent images below.</small>
-          <div id="recentImages" class="recent-images" hidden></div>
-        </label>
+        <div id="forwardImageBox" class="forward-upload-grid" hidden>
+          <label id="forwardSelfImageBox" class="forward-upload" hidden>
+            <span id="forwardSelfImageTitle">Upload your photo</span>
+            <input id="forwardSelfImageInput" type="file" accept="image/*" />
+            <small id="forwardSelfImageName">Choose your own image to continue.</small>
+            <div id="forwardSelfImagePreview" class="forward-image-preview" hidden>
+              <img id="forwardSelfPreviewImage" alt="Selected self image preview" />
+            </div>
+            <small>Choose a fresh image or reuse one of your recent images below.</small>
+            <div id="recentSelfImages" class="recent-images" hidden></div>
+          </label>
+          <label id="forwardClothImageBox" class="forward-upload" hidden>
+            <span id="forwardClothImageTitle">Upload cloth or reference photo</span>
+            <input id="forwardClothImageInput" type="file" accept="image/*" />
+            <small id="forwardClothImageName">Choose a cloth or reference image to continue.</small>
+            <div id="forwardClothImagePreview" class="forward-image-preview" hidden>
+              <img id="forwardClothPreviewImage" alt="Selected cloth image preview" />
+            </div>
+            <small>Choose a fresh image or reuse one of your recent images below.</small>
+            <div id="recentClothImages" class="recent-images" hidden></div>
+          </label>
+        </div>
         <div class="modal-actions">
           <button value="cancel" type="submit">Cancel</button>
           <button id="confirmForward" class="primary" value="confirm" type="button">Confirm</button>
@@ -167,12 +194,12 @@
       <form method="dialog" class="modal paste-help">
         <h2 id="pasteHelpTitle">Open ChatGPT</h2>
         <p id="pasteHelpText">The selected image has been copied. Open ChatGPT, click the message box, and press <strong>Ctrl+V</strong>.</p>
-        <label id="promptCopyBox" class="forward-upload" hidden>
-          <span>Prompt text</span>
-          <textarea id="promptCopyText" rows="5" readonly></textarea>
-          <small>After pasting the image in ChatGPT, return here and copy the prompt text.</small>
+        <div id="promptCopyBox" class="copy-actions" hidden>
+          <button id="copySelfImageAgain" class="theme-toggle" type="button" hidden>Copy Self Image</button>
+          <button id="copyClothImageAgain" class="theme-toggle" type="button" hidden>Copy Cloth Image</button>
           <button id="copyPromptAgain" class="theme-toggle" type="button">Copy Prompt</button>
-        </label>
+        </div>
+        <textarea id="promptCopyText" rows="5" readonly hidden></textarea>
         <div class="modal-actions">
           <button value="cancel" type="submit">Cancel</button>
           <button id="openAiAfterHelp" class="primary" value="open" type="button">Open AI</button>

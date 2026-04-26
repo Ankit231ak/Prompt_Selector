@@ -687,6 +687,25 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.forward-upload-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.forward-image-preview {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.forward-image-preview img {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  display: block;
+}
+
 .recent-images {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -713,6 +732,12 @@ dialog::backdrop {
   aspect-ratio: 1 / 1;
   object-fit: cover;
   display: block;
+}
+
+.copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .primary:disabled {
