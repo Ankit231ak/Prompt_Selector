@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Prompt Gallery</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="rail" aria-label="Main navigation">
+        <a class="brand" href="/user" aria-label="Prompt Gallery">P</a>
+        <a class="rail-link" href="/user" data-route="user" title="User">Home</a>
+        <button class="rail-link save-icon" id="savedNav" type="button" title="Saved" aria-label="Saved prompts">
+          <span aria-hidden="true"></span>
+        </button>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow" id="routeLabel">Prompt Library</p>
+            <h1 id="pageTitle">Discover Image Prompts</h1>
+          </div>
+          <div class="top-actions" id="topActions"></div>
+        </header>
+
+        <section id="userView" class="view">
+          <div class="filters">
+            <div class="view-toggle" aria-label="Layout options">
+              <button class="icon-button active" type="button" title="Grid">Grid</button>
+            </div>
+            <label class="search">
+              <span>Search</span>
+              <input id="searchInput" type="search" placeholder="Search prompts" />
+            </label>
+            <select id="topicFilter" aria-label="Filter by topic">
+              <option value="all">Topics</option>
+              <option value="art">Art</option>
+              <option value="fashion">Fashion</option>
+              <option value="character">Character</option>
+              <option value="product">Product</option>
+            </select>
+            <select id="sortFilter" aria-label="Sort prompts">
+              <option value="newest">Newest</option>
+              <option value="title">Title</option>
+              <option value="saved">Saved</option>
+            </select>
+          </div>
+          <div id="promptGrid" class="grid" aria-live="polite"></div>
+        </section>
+
+        <section id="adminView" class="view admin-view" hidden>
+          <form id="promptForm" class="editor">
+            <div class="editor-fields">
+              <label>
+                <span>Title</span>
+                <input id="titleInput" type="text" placeholder="Classic Comic-Style Art" required />
+              </label>
+              <label>
+                <span>Topic</span>
+                <select id="topicInput">
+                  <option value="art">Art</option>
+                  <option value="fashion">Fashion</option>
+                  <option value="character">Character</option>
+                  <option value="product">Product</option>
+                </select>
+              </label>
+              <label>
+                <span>Prompt</span>
+                <textarea id="promptInput" rows="8" placeholder="Write the full prompt users will forward..." required></textarea>
+              </label>
+              <label class="toggle-row">
+                <input id="requiresImageInput" type="checkbox" />
+                <span>This prompt needs user image before forwarding</span>
+              </label>
+            </div>
+            <label class="upload" id="uploadBox">
+              <input id="imageInput" type="file" accept="image/*" />
+              <span id="uploadHint">Upload image</span>
+              <img id="previewImage" alt="" hidden />
+            </label>
+            <button class="primary" type="submit">Add Prompt</button>
+          </form>
+          <div>
+            <h2>Published Prompts</h2>
+            <div id="adminList" class="admin-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="forwardDialog">
+      <form method="dialog" class="modal">
+        <h2>Forward this prompt?</h2>
+        <p id="forwardText"></p>
+        <label id="forwardImageBox" class="forward-upload" hidden>
+          <span>Upload image for this prompt</span>
+          <input id="forwardImageInput" type="file" accept="image/*" />
+          <small id="forwardImageName">No image selected</small>
+          <small>Choose a fresh image or reuse one of your recent images below.</small>
+          <div id="recentImages" class="recent-images" hidden></div>
+        </label>
+        <div class="modal-actions">
+          <button value="cancel" type="submit">Cancel</button>
+          <button id="confirmForward" class="primary" value="confirm" type="button">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="adminLoginDialog">
+      <form id="adminLoginForm" class="modal">
+        <div class="login-hero">
+          <span class="login-mark">A</span>
+          <div>
+            <h2>Admin Login</h2>
+            <p>Private studio access for managing prompt templates.</p>
+          </div>
+        </div>
+        <label class="login-field">
+          <span>Username</span>
+          <input id="adminUsername" type="text" autocomplete="username" required />
+        </label>
+        <label class="login-field">
+          <span>Password</span>
+          <input id="adminPassword" type="password" autocomplete="current-password" required />
+        </label>
+        <p id="loginError" class="login-error" hidden>Wrong username or password.</p>
+        <div class="modal-actions">
+          <a class="cancel-link" href="/user">Cancel</a>
+          <button class="primary" type="submit">Login</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="userLoginDialog">
+      <form id="userLoginForm" class="modal">
+        <input id="userAuthMode" type="hidden" value="login" />
+        <div class="login-hero">
+          <span class="login-mark">P</span>
+          <div>
+            <h2 id="userLoginTitle">User Login</h2>
+            <p id="userLoginCopy">Login with your email and password to browse prompts.</p>
+          </div>
+        </div>
+        <label class="login-field">
+          <span>Email</span>
+          <input id="userEmail" type="email" autocomplete="email" required />
+        </label>
+        <label id="usernameField" class="login-field" hidden>
+          <span>Username</span>
+          <input id="userUsername" type="text" autocomplete="username" minlength="4" maxlength="15" pattern="[A-Za-z0-9_]{4,15}" />
+        </label>
+        <label class="login-field">
+          <span>Password</span>
+          <input id="userPassword" type="password" autocomplete="current-password" minlength="6" required />
+        </label>
+        <p id="userLoginError" class="login-error" hidden>Wrong email or password.</p>
+        <div class="modal-actions split-actions">
+          <button id="userLoginSwitch" class="text-action" type="button">New user? Create account</button>
+          <button id="userLoginSubmit" class="primary" type="submit">Login</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="pasteHelpDialog">
+      <form method="dialog" class="modal paste-help">
+        <h2 id="pasteHelpTitle">Open ChatGPT</h2>
+        <p id="pasteHelpText">The selected image has been copied. Open ChatGPT, click the message box, and press <strong>Ctrl+V</strong>.</p>
+        <label id="promptCopyBox" class="forward-upload" hidden>
+          <span>Prompt text</span>
+          <textarea id="promptCopyText" rows="5" readonly></textarea>
+          <small>After pasting the image in ChatGPT, return here and copy the prompt text.</small>
+          <button id="copyPromptAgain" class="theme-toggle" type="button">Copy Prompt</button>
+        </label>
+        <div class="modal-actions">
+          <button value="cancel" type="submit">Cancel</button>
+          <button id="openAiAfterHelp" class="primary" value="open" type="button">Open AI</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
